@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "410011579009",
+    "project_id": "document-scanner-d5be3",
+    "storage_bucket": "document-scanner-d5be3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:410011579009:android:7f6e136f51b2a1d57ed380",
+        "android_client_info": {
+          "package_name": "com.example.documentscanner"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeWcT4_z2poY8kqxagus1cltq9OxESajI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

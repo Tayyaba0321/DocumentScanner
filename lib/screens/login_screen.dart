@@ -1,4 +1,8 @@
+
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../app_theme.dart';
 import 'home_screen.dart';
 import 'signup_screen.dart';
@@ -16,33 +20,131 @@ class _LoginScreenState extends State<LoginScreen> {
   final passwordController = TextEditingController();
 
   bool hidePassword = true;
+  bool isLoading = false;
 
-  void login() {
+  Future<void> login() async {
     String email = emailController.text.trim();
     String password = passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter email and password'),
-        ),
-      );
+      showMessage('Please enter email and password');
       return;
     }
 
     if (!email.contains('@') || !email.contains('.')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a valid email'),
-        ),
-      );
+      showMessage('Please enter a valid email');
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const HomeScreen(),
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      // Step 1: Authenticate user
+      UserCredential credential =
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      User? user = credential.user;
+
+      if (user == null) {
+        throw Exception('Unable to identify logged-in user');
+      }
+
+      // Step 2: Fetch user profile from Firestore
+      DocumentSnapshot<Map<String, dynamic>> profile =
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      String userName = user.displayName ?? 'DocuScan User';
+
+      if (profile.exists) {
+        final data = profile.data();
+
+        if (data != null) {
+          userName = data['fullName'] ?? userName;
+        }
+      } else {
+        // Create a basic profile if one does not exist
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set({
+          'uid': user.uid,
+          'fullName': userName,
+          'email': user.email ?? email,
+          'role': 'user',
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'profileComplete': false,
+          'settings': {
+            'notifications': true,
+            'darkMode': false,
+            'language': 'English',
+          },
+        });
+      }
+
+      if (!mounted) return;
+
+      showMessage('Welcome back, $userName!');
+
+      // Step 3: Navigate to Home
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const HomeScreen(),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      String message;
+
+      if (e.code == 'user-not-found') {
+        message = 'No account found with this email';
+      } else if (e.code == 'wrong-password') {
+        message = 'Incorrect password';
+      } else if (e.code == 'invalid-credential') {
+        message = 'Invalid email or password';
+      } else if (e.code == 'invalid-email') {
+        message = 'Please enter a valid email';
+      } else if (e.code == 'user-disabled') {
+        message = 'This account has been disabled';
+      } else if (e.code == 'too-many-requests') {
+        message = 'Too many attempts. Please try again later';
+      } else {
+        message = e.message ?? 'Login failed';
+      }
+
+      if (!mounted) return;
+      showMessage(message);
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      showMessage(
+        'Profile loading failed: ${e.message ?? e.code}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showMessage('Something went wrong: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
@@ -58,15 +160,12 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(),
-
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(25),
-
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-
               const SizedBox(height: 15),
 
               const Center(
@@ -176,13 +275,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
               const SizedBox(height: 15),
 
-              ElevatedButton(
-                onPressed: login,
-                child: const Text(
-                  'Login',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: isLoading ? null : login,
+                  child: isLoading
+                      ? const CircularProgressIndicator(
+                    color: Colors.white,
+                  )
+                      : const Text(
+                    'Login',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -212,7 +319,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     "Don't have an account? ",
                     style: TextStyle(color: AppColors.grey),
                   ),
-
                   GestureDetector(
                     onTap: () {
                       Navigator.push(

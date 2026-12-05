@@ -1,4 +1,8 @@
+
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../app_theme.dart';
 import 'home_screen.dart';
 
@@ -17,8 +21,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   bool hidePassword = true;
   bool hideConfirmPassword = true;
+  bool isLoading = false;
 
-  void createAccount() {
+  Future<void> createAccount() async {
     String name = nameController.text.trim();
     String email = emailController.text.trim();
     String password = passwordController.text;
@@ -28,53 +33,126 @@ class _SignUpScreenState extends State<SignUpScreen> {
         email.isEmpty ||
         password.isEmpty ||
         confirmPassword.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please fill all fields'),
-        ),
-      );
+      showMessage('Please fill all fields');
       return;
     }
 
     if (!email.contains('@') || !email.contains('.')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a valid email address'),
-        ),
-      );
+      showMessage('Enter a valid email address');
       return;
     }
 
     if (password.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password must be at least 6 characters'),
-        ),
-      );
+      showMessage('Password must be at least 6 characters');
       return;
     }
 
     if (password != confirmPassword) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Passwords do not match'),
-        ),
-      );
+      showMessage('Passwords do not match');
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Demo account form completed!'),
-      ),
-    );
+    setState(() {
+      isLoading = true;
+    });
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const HomeScreen(),
+    try {
+      // Step 1: Create account in Firebase Authentication
+      UserCredential userCredential =
+      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      User? user = userCredential.user;
+
+      if (user == null) {
+        throw Exception('User account could not be created');
+      }
+
+      // Step 2: Update Firebase Auth display name
+      await user.updateDisplayName(name);
+
+      // Step 3: Save user profile in Cloud Firestore
+      bool profileSaved = false;
+
+      try {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set({
+          'uid': user.uid,
+          'fullName': name,
+          'email': email,
+          'role': 'user',
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'profileComplete': true,
+          'settings': {
+            'notifications': true,
+            'darkMode': false,
+            'language': 'English',
+          },
+        });
+
+        profileSaved = true;
+      } on FirebaseException catch (e) {
+        debugPrint('Firestore profile error: ${e.message}');
+      }
+
+      if (!mounted) return;
+
+      if (profileSaved) {
+        showMessage('Account and profile created successfully!');
+      } else {
+        showMessage(
+          'Account created, but profile could not be saved. Check Firestore rules and internet.',
+        );
+      }
+
+      // Step 4: Open Home Screen
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const HomeScreen(),
+        ),
+            (route) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      String message;
+
+      if (e.code == 'email-already-in-use') {
+        message = 'This email is already registered';
+      } else if (e.code == 'weak-password') {
+        message = 'Please choose a stronger password';
+      } else if (e.code == 'invalid-email') {
+        message = 'Invalid email address';
+      } else if (e.code == 'operation-not-allowed') {
+        message = 'Email/Password authentication is not enabled';
+      } else {
+        message = e.message ?? 'Account creation failed';
+      }
+
+      if (!mounted) return;
+      showMessage(message);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage('Something went wrong: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
       ),
-          (route) => false,
     );
   }
 
@@ -93,15 +171,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
       appBar: AppBar(
         title: const Text('Create Account'),
       ),
-
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(25),
-
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-
               const Center(
                 child: Icon(
                   Icons.person_add_alt_1_rounded,
@@ -231,8 +306,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     ),
                     onPressed: () {
                       setState(() {
-                        hideConfirmPassword =
-                        !hideConfirmPassword;
+                        hideConfirmPassword = !hideConfirmPassword;
                       });
                     },
                   ),
@@ -241,13 +315,21 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
               const SizedBox(height: 30),
 
-              ElevatedButton(
-                onPressed: createAccount,
-                child: const Text(
-                  'Create Account',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: isLoading ? null : createAccount,
+                  child: isLoading
+                      ? const CircularProgressIndicator(
+                    color: Colors.white,
+                  )
+                      : const Text(
+                    'Create Account',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -261,7 +343,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     'Already have an account? ',
                     style: TextStyle(color: AppColors.grey),
                   ),
-
                   GestureDetector(
                     onTap: () {
                       Navigator.pop(context);
